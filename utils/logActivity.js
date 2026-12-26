@@ -1,11 +1,26 @@
-// Activity log create karne ka helper - kisi bhi controller se call kar sakte hain
+'use strict';
+
 const ActivityLog = require('../models/ActivityLog');
 
-const logActivity = async (userId, documentId, action) => {
+/**
+ * Backward-compatible activity logger.
+ *   logActivity(userId, documentId, action)
+ *   logActivity(userId, documentId, action, { req, metadata })
+ * documentId may be null (e.g. login events). Logging failures never fail
+ * the main operation.
+ */
+const logActivity = async (userId, documentId, action, options = {}) => {
   try {
-    await ActivityLog.create({ userId, documentId, action });
+    const { req, metadata } = options || {};
+    const entry = { userId, documentId: documentId || null, action };
+    if (metadata && typeof metadata === 'object') entry.metadata = metadata;
+    if (req) {
+      entry.ipAddress = req.ip || null;
+      const userAgent = req.headers && req.headers['user-agent'];
+      entry.userAgent = userAgent ? String(userAgent).slice(0, 300) : null;
+    }
+    await ActivityLog.create(entry);
   } catch (error) {
-    // logging fail hone se main operation fail nahi honi chahiye, bas console mein error dikhado
     console.error('Activity log failed:', error.message);
   }
 };

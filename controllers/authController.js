@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 const { sendResetPasswordEmail } = require('../config/nodemailer');
+const logActivity = require('../utils/logActivity');
+const { frontendUrl } = require('../utils/urls');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -18,7 +20,13 @@ const generateToken = (userId) => {
 // SIGNUP controller
 exports.signup = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password } = req.body || {};
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Name, email and password are required' });
+    }
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters' });
+    }
 
     // Check karo user pehle se to exist nahi karta
     const existingUser = await User.findOne({ email });
@@ -39,6 +47,7 @@ exports.signup = async (req, res) => {
 
     // Token generate karo
     const token = generateToken(newUser._id);
+    await logActivity(newUser._id, null, 'login', { req, metadata: { method: 'signup' } });
 
     res.status(201).json({
       message: 'Signup successful',
@@ -57,7 +66,10 @@ exports.signup = async (req, res) => {
 // LOGIN controller
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
 
     // User dhundo email se
     const user = await User.findOne({ email });
@@ -72,6 +84,7 @@ exports.login = async (req, res) => {
     }
 
     const token = generateToken(user._id);
+    await logActivity(user._id, null, 'login', { req, metadata: { method: 'password' } });
 
     res.status(200).json({
       message: 'Login successful',
@@ -114,7 +127,7 @@ exports.forgotPassword = async (req, res) => {
     user.resetPasswordExpires = Date.now() + 30 * 60 * 1000; // 30 minute tak valid
     await user.save();
 
-   const resetUrl = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
+   const resetUrl = frontendUrl(`/reset-password/${resetToken}`);
 
    await sendResetPasswordEmail(user.email, resetUrl);
 
@@ -199,6 +212,7 @@ exports.googleAuth = async (req, res) => {
     }
 
     const token = generateToken(user._id);
+    await logActivity(user._id, null, 'login', { req, metadata: { method: 'google' } });
 
     res.status(200).json({
       message: 'Google sign-in successful',
@@ -261,6 +275,7 @@ exports.googleTokenAuth = async (req, res) => {
     }
 
     const token = generateToken(user._id);
+    await logActivity(user._id, null, 'login', { req, metadata: { method: 'google' } });
 
     res.status(200).json({
       message: 'Google sign-in successful',

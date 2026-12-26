@@ -1,53 +1,67 @@
-// Ye cron job daily chalega aur check karega kaunse documents 30 din mein expire ho rahe hain
+'use strict';
+
 const cron = require('node-cron');
 const Document = require('../models/Document');
-const User = require('../models/User');
 const sendExpiryEmail = require('../utils/sendExpiryEmail');
+const logActivity = require('../utils/logActivity');
 
-const REMINDER_DAYS_BEFORE = 30; // ye number change karke test kar sakti ho (jaise 1 din test ke liye)
+const REMINDER_DAYS_BEFORE = 30;
 
+/**
+ * Sends reminders for documents expiring within 30 days. A document is only
+ * marked reminderSent after the email actually succeeds, so failures are
+ * retried on the next run. Returns { checked, sent, failed }.
+ */
 const checkExpiringDocuments = async () => {
+  const summary = { checked: 0, sent: 0, failed: 0 };
   try {
-    console.log('Running expiry check...', new Date().toLocaleString());
-
     const today = new Date();
-    const reminderDate = new Date();
-    reminderDate.setDate(today.getDate() + REMINDER_DAYS_BEFORE);
+    const reminderDate = new Date(today.getTime() + REMINDER_DAYS_BEFORE * 24 * 60 * 60 * 1000);
 
-    // Wo documents dhundo jinki expiry aane wale 30 din mein hai
-    // aur jinko reminder abhi tak nahi bheja gaya
     const expiringDocuments = await Document.find({
       expiryDate: { $ne: null, $gte: today, $lte: reminderDate },
-      reminderSent: false,
-    }).populate('userId', 'name email'); // User ka naam/email bhi mil jayega
+      reminderSent: { $ne: true },
+    }).populate('userId', 'name email');
+
+    summary.checked = expiringDocuments.length;
 
     for (const doc of expiringDocuments) {
-  if (doc.userId) {
-    const emailSent = await sendExpiryEmail(
-      doc.userId.email,
-      doc.userId.name,
-      doc.title,
-      doc.expiryDate
-    );
-
-    // Sirf tab true karo jab email successfully gayi ho
-    if (emailSent) {
+      const owner = doc.userId;
+      if (!owner || !owner.email) {
+        summary.failed += 1;
+        continue;
+      }
+      const emailSent = await sendExpiryEmail(owner.email, owner.name, doc.title, doc.expiryDate);
+      if (!emailSent) {
+        summary.failed += 1;
+        continue;
+      }
       doc.reminderSent = true;
+      doc.reminderSentAt = new Date();
       await doc.save();
+      summary.sent += 1;
+      await logActivity(owner._id, doc._id, 'expiry_reminder', {
+        metadata: { expiryDate: doc.expiryDate },
+      });
     }
-  }
-}
 
-    console.log(`Checked ${expiringDocuments.length} expiring document(s)`);
+    console.log(
+      `Expiry check complete: checked=${summary.checked} sent=${summary.sent} failed=${summary.failed}`
+    );
   } catch (error) {
     console.error('Expiry check failed:', error.message);
+    summary.failed += 1;
   }
+  return summary;
 };
 
-// Har din raat 8 baje chalega (server time ke hisab se)
-// Cron format: minute hour day month weekday
+let scheduled = false;
 const startExpiryCron = () => {
+  // On Vercel the platform cron calls /api/cron/expiry-check instead;
+  // node-cron timers do not survive serverless invocations.
+  if (process.env.VERCEL === '1' || scheduled) return;
   cron.schedule('0 20 * * *', checkExpiringDocuments);
+  scheduled = true;
   console.log('Expiry reminder cron job scheduled');
 };
 

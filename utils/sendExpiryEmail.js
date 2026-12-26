@@ -1,32 +1,52 @@
-// Expiry reminder email bhejne ka helper function
-const transporter = require('../config/nodemailer');
+'use strict';
+
+// config/nodemailer exports { transporter, sendResetPasswordEmail }.
+const { transporter } = require('../config/nodemailer');
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 const sendExpiryEmail = async (userEmail, userName, documentTitle, expiryDate) => {
   const formattedDate = new Date(expiryDate).toDateString();
+  const safeName = escapeHtml(userName || 'there');
+  const safeTitle = escapeHtml(documentTitle || 'Your document');
+  const subjectTitle = String(documentTitle || 'Your document').replace(/[\r\n]+/g, ' ').slice(0, 120);
 
   const mailOptions = {
-    from: `"Digital Locker" <${process.env.EMAIL_USER}>`,
+    from: `"Cachet" <${process.env.EMAIL_USER}>`,
     to: userEmail,
-    subject: `⚠️ Document Expiring Soon: ${documentTitle}`,
+    subject: `Document expiring soon: ${subjectTitle}`,
+    text:
+      `Hi ${userName || 'there'},\n\n` +
+      `Your document "${documentTitle}" is expiring soon.\n` +
+      `Expiry date: ${formattedDate}\n\n` +
+      'Please log in to Cachet to renew or update this document.\n\n— Cachet',
     html: `
       <div style="font-family: Arial, sans-serif; padding: 20px;">
-        <h2>Hi ${userName},</h2>
-        <p>Your document <strong>"${documentTitle}"</strong> is expiring soon.</p>
-        <p><strong>Expiry Date:</strong> ${formattedDate}</p>
-        <p>Please log in to your Digital Locker to renew or update this document.</p>
+        <h2>Hi ${safeName},</h2>
+        <p>Your document <strong>&quot;${safeTitle}&quot;</strong> is expiring soon.</p>
+        <p><strong>Expiry Date:</strong> ${escapeHtml(formattedDate)}</p>
+        <p>Please log in to Cachet to renew or update this document.</p>
         <br/>
-        <p>— Digital Locker Team</p>
+        <p>— Cachet</p>
       </div>
     `,
   };
 
   try {
     await transporter.sendMail(mailOptions);
-    console.log(`Reminder email sent to ${userEmail} for "${documentTitle}"`);
-    return true; //  success
+    return true;
   } catch (error) {
-    console.error('Email send failed:', error.message);
-    return false; //  failure
+    console.error('Expiry reminder email failed:', error.message);
+    return false;
   }
 };
+
 module.exports = sendExpiryEmail;
+module.exports.escapeHtml = escapeHtml;
