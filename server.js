@@ -107,6 +107,22 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Serverless invocations must wait for MongoDB before route handlers run.
+// Without this, Mongoose buffers operations and they fail after 10 seconds
+// whenever a cold function receives a request before connecting.
+const ensureDatabaseConnection = async (req, res, next) => {
+  try {
+    await connectDB();
+    return next();
+  } catch (error) {
+    console.error('Database unavailable:', error.message);
+    return res.status(503).json({
+      message: 'Database temporarily unavailable. Please try again shortly.',
+    });
+  }
+};
+app.use('/api', ensureDatabaseConnection);
+
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/share', shareRoutes);

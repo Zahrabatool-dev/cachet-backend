@@ -10,17 +10,24 @@ const { decryptDocument, IntegrityError } = require('./documentCrypto');
  * random, unguessable public id. The returned URL is stored server-side only
  * and is never included in API responses.
  */
+function ciphertextUploadOptions() {
+  return {
+    folder: 'digital-locker/encrypted',
+    resource_type: 'raw',
+    // Cloudinary blocks the .bin extension for security reasons. The bytes
+    // are still AES-GCM ciphertext; .txt is only the allowed raw container
+    // extension and the URL is never exposed through the API.
+    public_id: `${crypto.randomUUID()}.txt`,
+    format: 'txt',
+    overwrite: false,
+    unique_filename: false,
+  };
+}
+
 function uploadCiphertext(ciphertext) {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      {
-        folder: 'digital-locker/encrypted',
-        resource_type: 'raw',
-        public_id: crypto.randomUUID(),
-        format: 'bin',
-        overwrite: false,
-        unique_filename: false,
-      },
+      ciphertextUploadOptions(),
       (error, result) => (error ? reject(error) : resolve(result))
     );
     streamifier.createReadStream(ciphertext).pipe(stream);
@@ -121,6 +128,7 @@ function sendDocumentContent(res, document, plaintext, download) {
 }
 
 module.exports = {
+  ciphertextUploadOptions,
   uploadCiphertext,
   destroyStoredFile,
   getDocumentPlaintext,

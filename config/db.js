@@ -11,7 +11,12 @@ const connectDB = async () => {
   if (mongoose.connection.readyState === 1) return mongoose.connection;
   if (!connectionPromise) {
     connectionPromise = mongoose
-      .connect(process.env.MONGO_URI)
+      .connect(process.env.MONGO_URI, {
+        serverSelectionTimeoutMS: 8000,
+        socketTimeoutMS: 20000,
+        maxPoolSize: 5,
+        minPoolSize: 0,
+      })
       .then(() => {
         console.log('MongoDB Connected');
         return mongoose.connection;
